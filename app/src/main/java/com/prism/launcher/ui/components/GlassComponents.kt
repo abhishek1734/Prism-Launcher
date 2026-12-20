@@ -8,12 +8,11 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -21,34 +20,33 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
@@ -60,43 +58,50 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.prism.launcher.data.AppInfo
 import com.prism.launcher.ui.theme.GlassColors
+import com.prism.launcher.ui.theme.GlassTokens
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /**
- * Translucent Liquid Glass container with a top-lit specular border.
+ * Lightweight, high-framerate Liquid Glass container with layered specular highlights
+ * and a top-lit rim border (avoids expensive offscreen shadow/blur passes).
  */
 @Composable
 fun GlassSurface(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(28.dp),
-    tint: Color = Color(0x30FFFFFF),
-    borderAlpha: Float = 0.35f,
+    shape: Shape = RoundedCornerShape(GlassTokens.FolderCornerRadius),
+    tint: Color = Color(0x34FFFFFF),
+    borderAlpha: Float = 0.48f,
     content: @Composable () -> Unit
 ) {
-    val borderBrush = Brush.linearGradient(
-        colors = listOf(
-            Color.White.copy(alpha = borderAlpha * 1.25f),
-            Color.White.copy(alpha = borderAlpha * 0.3f),
-            Color.White.copy(alpha = borderAlpha * 0.65f)
-        ),
-        start = Offset.Zero,
-        end = Offset(400f, 400f)
-    )
+    val fillBrush = remember(tint) {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = (tint.alpha + 0.14f).coerceAtMost(0.68f)),
+                tint,
+                Color(0x280D1117)
+            )
+        )
+    }
+
+    val borderBrush = remember(borderAlpha) {
+        Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = (borderAlpha * 1.35f).coerceAtMost(0.9f)),
+                Color.White.copy(alpha = borderAlpha * 0.25f),
+                Color.White.copy(alpha = borderAlpha * 0.72f)
+            ),
+            start = Offset.Zero,
+            end = Offset(320f, 320f)
+        )
+    }
 
     Box(
         modifier = modifier
             .clip(shape)
-            .background(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        tint.copy(alpha = (tint.alpha + 0.08f).coerceAtMost(0.85f)),
-                        tint
-                    )
-                )
-            )
+            .background(fillBrush)
             .border(width = 1.dp, brush = borderBrush, shape = shape)
     ) {
         content()
@@ -104,7 +109,8 @@ fun GlassSurface(
 }
 
 /**
- * iOS-style squircle app icon with press scale feedback and optional jiggle mode.
+ * Crisp iOS-style squircle app icon with subtle Liquid Glass rim highlight
+ * and cached ImageBitmap rendering for smooth 60-120fps scrolling.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -121,17 +127,17 @@ fun AppIconItem(
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (isPressed) 0.88f else 1f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 400f),
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = 500f),
         label = "iconScale"
     )
 
     val jiggleAngle = if (isJiggling) {
         val infiniteTransition = rememberInfiniteTransition(label = "jiggle")
         val angle by infiniteTransition.animateFloat(
-            initialValue = -1.8f,
-            targetValue = 1.8f,
+            initialValue = -1.6f,
+            targetValue = 1.6f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 140, easing = LinearEasing),
+                animation = tween(durationMillis = 135, easing = LinearEasing),
                 repeatMode = RepeatMode.Reverse
             ),
             label = "jiggleAngle"
@@ -141,7 +147,18 @@ fun AppIconItem(
         0f
     }
 
-    val iconShape = RoundedCornerShape(iconSize * 0.24f)
+    val iconShape = remember(iconSize) {
+        RoundedCornerShape(iconSize * GlassTokens.IconCornerFactor)
+    }
+    val rimBrush = remember {
+        Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.52f),
+                Color.White.copy(alpha = 0.08f),
+                Color.White.copy(alpha = 0.24f)
+            )
+        )
+    }
 
     Column(
         modifier = modifier
@@ -156,26 +173,24 @@ fun AppIconItem(
                 onClick = onClick,
                 onLongClick = onLongClick
             )
-            .padding(vertical = 4.dp),
+            .padding(vertical = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
             modifier = Modifier
                 .size(iconSize)
-                .shadow(
-                    elevation = 6.dp,
-                    shape = iconShape,
-                    ambientColor = Color.Black.copy(alpha = 0.35f),
-                    spotColor = Color.Black.copy(alpha = 0.35f)
-                )
                 .clip(iconShape)
-                .background(Color(0x28FFFFFF))
-                .border(0.6.dp, Color.White.copy(alpha = 0.25f), iconShape),
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(Color(0x40FFFFFF), Color(0x220F172A))
+                    )
+                )
+                .border(0.8.dp, rimBrush, iconShape),
             contentAlignment = Alignment.Center
         ) {
             if (app.icon != null) {
                 Image(
-                    bitmap = app.icon.asImageBitmap(),
+                    bitmap = app.icon,
                     contentDescription = app.label,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -185,42 +200,42 @@ fun AppIconItem(
                     imageVector = Icons.Rounded.Apps,
                     contentDescription = app.label,
                     tint = Color.White,
-                    modifier = Modifier.size(iconSize * 0.55f)
+                    modifier = Modifier.size(iconSize * 0.52f)
                 )
             }
         }
 
         if (showLabel) {
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(5.dp))
             Text(
                 text = app.label,
                 color = GlassColors.TextPrimary,
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    shadow = Shadow(
+                        color = Color.Black.copy(alpha = 0.65f),
+                        offset = Offset(0f, 1.5f),
+                        blurRadius = 3f
+                    )
+                ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
-                style = TextStyle(
-                    shadow = Shadow(
-                        color = Color.Black.copy(alpha = 0.55f),
-                        offset = Offset(0f, 1.5f),
-                        blurRadius = 4f
-                    )
-                ),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp)
             )
         }
     }
 }
 
 /**
- * Glassmorphic clock & date hero widget at the top of the home screen.
+ * Sleek Liquid Glass clock & date widget for the top of the home screen.
  */
 @Composable
 fun ClockHeroWidget(
     modifier: Modifier = Modifier
 ) {
-    var currentTime by remember { mutableStateOf(System.currentTimeMillis()) }
+    var currentTime by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -230,14 +245,15 @@ fun ClockHeroWidget(
     }
 
     val timeFormat = remember { SimpleDateFormat("h:mm", Locale.getDefault()) }
-    val dateFormat = remember { SimpleDateFormat("EEEE, MMMM d", Locale.getDefault()) }
+    val dayFormat = remember { SimpleDateFormat("EEEE", Locale.getDefault()) }
+    val dateFormat = remember { SimpleDateFormat("MMM d", Locale.getDefault()) }
     val dateObj = remember(currentTime) { Date(currentTime) }
 
     GlassSurface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(30.dp),
-        tint = Color(0x28FFFFFF),
-        borderAlpha = 0.4f
+        shape = RoundedCornerShape(GlassTokens.WidgetCornerRadius),
+        tint = Color(0x2EFFFFFF),
+        borderAlpha = 0.52f
     ) {
         Row(
             modifier = Modifier
@@ -248,33 +264,51 @@ fun ClockHeroWidget(
         ) {
             Column {
                 Text(
-                    text = timeFormat.format(dateObj),
-                    color = Color.White,
-                    fontSize = 44.sp,
-                    fontWeight = FontWeight.Light,
-                    letterSpacing = (-1.5).sp
+                    text = dayFormat.format(dateObj).uppercase(Locale.getDefault()),
+                    color = GlassColors.TextSecondary,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.1.sp
                 )
                 Text(
-                    text = dateFormat.format(dateObj),
-                    color = GlassColors.TextSecondary,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium
+                    text = timeFormat.format(dateObj),
+                    color = Color.White,
+                    style = MaterialTheme.typography.displayLarge
                 )
             }
 
             Column(horizontalAlignment = Alignment.End) {
-                Icon(
-                    imageVector = Icons.Rounded.WbSunny,
-                    contentDescription = "Weather",
-                    tint = Color(0xFFFFD60A),
-                    modifier = Modifier.size(30.dp)
-                )
-                Spacer(modifier = Modifier.height(4.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color(0x36FFFFFF))
+                        .border(0.75.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WbSunny,
+                            contentDescription = "Weather",
+                            tint = Color(0xFFFFD60A),
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = dateFormat.format(dateObj),
+                            color = Color.White,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Prism OS",
+                    text = "Prism Glass",
                     color = GlassColors.TextSecondary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium
                 )
             }
         }

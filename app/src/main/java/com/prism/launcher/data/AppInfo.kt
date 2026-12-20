@@ -1,15 +1,19 @@
 package com.prism.launcher.data
 
-import android.graphics.Bitmap
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.ImageBitmap
 
 /**
  * Represents an installed launchable application on the device.
+ * Marked @Immutable so Jetpack Compose skips unnecessary recompositions
+ * during pager swipes and animations.
  */
+@Immutable
 data class AppInfo(
     val packageName: String,
     val activityName: String,
     val label: String,
-    val icon: Bitmap?,
+    val icon: ImageBitmap?,
     val category: AppCategory
 )
 

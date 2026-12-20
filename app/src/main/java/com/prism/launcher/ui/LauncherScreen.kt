@@ -172,15 +172,10 @@ fun LauncherScreen(
                 // Horizontal pager for Home Screen pages + App Library
                 HorizontalPager(
                     state = pagerState,
+                    beyondViewportPageCount = 1,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .combinedClickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = { if (isEditMode) isEditMode = false },
-                            onLongClick = { isEditMode = !isEditMode }
-                        )
                 ) { page ->
                     if (page < homePages.size) {
                         HomePageContent(

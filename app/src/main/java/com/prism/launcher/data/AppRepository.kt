@@ -7,15 +7,17 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Loads installed launchable apps from Android's PackageManager
- * and maps them into iOS-style App Library categories.
+ * Loads installed launchable apps from Android's PackageManager,
+ * downscales icons to a consistent crisp resolution, and maps apps
+ * into iOS-style App Library categories.
  */
 class AppRepository(private val context: Context) {
 
@@ -38,7 +40,8 @@ class AppRepository(private val context: Context) {
         resolveInfos
             .filter { it.activityInfo.packageName != ownPackage }
             .map { info ->
-                val label = info.loadLabel(pm)?.toString().orEmpty().ifBlank { info.activityInfo.packageName }
+                val label = info.loadLabel(pm)?.toString().orEmpty()
+                    .ifBlank { info.activityInfo.packageName }
                 val drawable = try {
                     info.loadIcon(pm)
                 } catch (_: Exception) {
@@ -49,7 +52,7 @@ class AppRepository(private val context: Context) {
                     packageName = info.activityInfo.packageName,
                     activityName = info.activityInfo.name,
                     label = label,
-                    icon = drawable?.toBitmapSafe(),
+                    icon = drawable?.toScaledImageBitmap(targetPx = 144),
                     category = mapCategory(appInfo, label)
                 )
             }
@@ -66,7 +69,6 @@ class AppRepository(private val context: Context) {
         try {
             context.startActivity(intent)
         } catch (_: Exception) {
-            // Fallback to getLaunchIntentForPackage
             pm.getLaunchIntentForPackage(app.packageName)?.let { fallback ->
                 fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(fallback)
@@ -108,18 +110,17 @@ class AppRepository(private val context: Context) {
         }
     }
 
-    private fun Drawable.toBitmapSafe(maxSize: Int = 192): Bitmap? {
+    /**
+     * Renders any Drawable (including AdaptiveIconDrawable) into a uniform,
+     * pre-scaled ImageBitmap so Compose renders smoothly at 60-120fps.
+     */
+    private fun Drawable.toScaledImageBitmap(targetPx: Int = 144): ImageBitmap? {
         return try {
-            if (this is BitmapDrawable && bitmap != null) {
-                return bitmap
-            }
-            val w = intrinsicWidth.coerceIn(1, maxSize)
-            val h = intrinsicHeight.coerceIn(1, maxSize)
-            val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val bitmap = Bitmap.createBitmap(targetPx, targetPx, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
-            setBounds(0, 0, canvas.width, canvas.height)
+            setBounds(0, 0, targetPx, targetPx)
             draw(canvas)
-            bitmap
+            bitmap.asImageBitmap()
         } catch (_: Exception) {
             null
         }
