@@ -259,13 +259,13 @@ fun LauncherScreen(
                         }
                     }
 
-                    // Floating Liquid Glass Dock
-                    FloatingDock(
+                    // Floating Liquid Glass Dock (DESIGN_SPEC.md: 94 dp height, 36 dp continuous radius)
+                    com.prism.launcher.ui.dock.GlassDock(
                         apps = dockApps,
                         isJiggling = isEditMode,
                         onLaunchApp = onLaunchApp,
                         onLongPressIcon = { isEditMode = true },
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
                     )
                 }
             }
