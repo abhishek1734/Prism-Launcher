@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import com.prism.launcher.data.AppInfo
 import com.prism.launcher.data.AppRepository
 import com.prism.launcher.ui.LauncherScreen
+import com.prism.launcher.ui.glass.GlassTestScreen
 import com.prism.launcher.ui.theme.PrismLauncherTheme
 
 class MainActivity : ComponentActivity() {
@@ -27,17 +28,23 @@ class MainActivity : ComponentActivity() {
             PrismLauncherTheme {
                 var apps by remember { mutableStateOf<List<AppInfo>>(emptyList()) }
                 var isLoading by remember { mutableStateOf(true) }
+                // Milestone 2: show GlassSurface Lab first for side-by-side comparison
+                var showGlassLab by remember { mutableStateOf(true) }
 
                 LaunchedEffect(Unit) {
                     apps = appRepository.loadInstalledApps()
                     isLoading = false
                 }
 
-                LauncherScreen(
-                    apps = apps,
-                    isLoading = isLoading,
-                    onLaunchApp = { app -> appRepository.launchApp(app) }
-                )
+                if (showGlassLab) {
+                    GlassTestScreen(onClose = { showGlassLab = false })
+                } else {
+                    LauncherScreen(
+                        apps = apps,
+                        isLoading = isLoading,
+                        onLaunchApp = { app -> appRepository.launchApp(app) }
+                    )
+                }
             }
         }
     }
