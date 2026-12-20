@@ -48,7 +48,9 @@ class MainActivity : ComponentActivity() {
                     LauncherScreen(
                         apps = apps,
                         isLoading = isLoading,
-                        onLaunchApp = { app -> appRepository.launchApp(app) }
+                        blurredWallpaper = blurredWallpaper,
+                        onLaunchApp = { app -> appRepository.launchApp(app) },
+                        onOpenGlassLab = { showGlassLab = true }
                     )
                 }
             }

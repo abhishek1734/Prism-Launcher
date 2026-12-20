@@ -6,10 +6,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,11 +33,12 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -55,8 +55,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,26 +69,38 @@ import androidx.compose.ui.unit.sp
 import com.prism.launcher.data.AppCategory
 import com.prism.launcher.data.AppInfo
 import com.prism.launcher.ui.components.AppIconItem
-import com.prism.launcher.ui.components.ClockHeroWidget
-import com.prism.launcher.ui.components.GlassSurface
+import com.prism.launcher.ui.dock.GlassDock
+import com.prism.launcher.ui.glass.GlassRadii
+import com.prism.launcher.ui.glass.GlassStyle
+import com.prism.launcher.ui.glass.GlassSurface
+import com.prism.launcher.ui.glass.SmoothRoundedCornerShape
+import com.prism.launcher.ui.home.HomeGridMetrics
 import com.prism.launcher.ui.theme.GlassColors
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-private const val APPS_PER_HOME_PAGE = 16 // 4 columns x 4 rows (plus top clock widget on page 0)
 private const val DOCK_SIZE = 4
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LauncherScreen(
     apps: List<AppInfo>,
     isLoading: Boolean,
-    onLaunchApp: (AppInfo) -> Unit
+    blurredWallpaper: ImageBitmap? = null,
+    onLaunchApp: (AppInfo) -> Unit,
+    onOpenGlassLab: (() -> Unit)? = null
 ) {
+    val configuration = LocalConfiguration.current
+    val metrics = remember(configuration.screenWidthDp) {
+        HomeGridMetrics.forWidth(configuration.screenWidthDp.toFloat())
+    }
+
     val scope = rememberCoroutineScope()
     var isSearchOpen by remember { mutableStateOf(false) }
     var isEditMode by remember { mutableStateOf(false) }
 
-    // Dock shows up to 4 apps (preferring common ones if installed)
     val dockApps = remember(apps) {
         if (apps.isEmpty()) emptyList()
         else {
@@ -114,16 +130,14 @@ fun LauncherScreen(
         apps.filter { "${it.packageName}/${it.activityName}" !in dockKeys }
     }
 
-    val homePages = remember(gridApps) {
+    val homePages = remember(gridApps, metrics.appsPerPage0) {
         if (gridApps.isEmpty()) listOf(emptyList())
-        else gridApps.chunked(APPS_PER_HOME_PAGE)
+        else gridApps.chunked(metrics.appsPerPage0)
     }
 
-    // Last page is the App Library
     val totalPages = homePages.size + 1
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { totalPages })
 
-    // Handle back press on home launcher
     BackHandler(enabled = isSearchOpen || isEditMode || pagerState.currentPage != 0) {
         when {
             isSearchOpen -> isSearchOpen = false
@@ -132,31 +146,74 @@ fun LauncherScreen(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0x18000000)) // subtle readability scrim over system wallpaper
-            .windowInsetsPadding(WindowInsets.statusBars)
-            .windowInsetsPadding(WindowInsets.navigationBars)
-    ) {
-        if (isLoading) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = Color.White)
-            }
-        } else {
-            Column(modifier = Modifier.fillMaxSize()) {
-                // Edit mode "Done" bar
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Subtle ambient backdrop from cached wallpaper so Liquid Glass surfaces read clearly
+        if (blurredWallpaper != null) {
+            Image(
+                bitmap = blurredWallpaper,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alpha = 0.28f,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color(0x24000000),
+                            Color(0x10000000),
+                            Color(0x32000000)
+                        )
+                    )
+                )
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .windowInsetsPadding(WindowInsets.navigationBars)
+        ) {
+            if (isLoading) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = Color.White)
+                }
+            } else {
+                // Edit mode bar + quick Glass Lab shortcut
                 AnimatedVisibility(visible = isEditMode) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.End
+                            .padding(horizontal = metrics.horizontalMargin, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        if (onOpenGlassLab != null) {
+                            GlassSurface(
+                                shape = CircleShape,
+                                style = GlassStyle.Dark,
+                                onClick = onOpenGlassLab
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.Tune, null, tint = Color.White, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Glass Lab", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                }
+                            }
+                        } else {
+                            Spacer(Modifier.width(1.dp))
+                        }
+
                         GlassSurface(
                             shape = CircleShape,
-                            tint = Color(0x55FFFFFF),
-                            modifier = Modifier.clickable { isEditMode = false }
+                            style = GlassStyle.Light,
+                            onClick = { isEditMode = false }
                         ) {
                             Text(
                                 text = "Done",
@@ -169,7 +226,6 @@ fun LauncherScreen(
                     }
                 }
 
-                // Horizontal pager for Home Screen pages + App Library
                 HorizontalPager(
                     state = pagerState,
                     beyondViewportPageCount = 1,
@@ -180,7 +236,8 @@ fun LauncherScreen(
                     if (page < homePages.size) {
                         HomePageContent(
                             pageApps = homePages[page],
-                            showClockWidget = page == 0,
+                            metrics = metrics,
+                            showHeroWidget = page == 0,
                             isJiggling = isEditMode,
                             onLaunchApp = onLaunchApp,
                             onLongPressIcon = { isEditMode = true }
@@ -188,16 +245,16 @@ fun LauncherScreen(
                     } else {
                         AppLibraryPage(
                             apps = apps,
+                            metrics = metrics,
                             onLaunchApp = onLaunchApp,
                             onOpenSearch = { isSearchOpen = true }
                         )
                     }
                 }
 
-                // Hide dock & search pill on App Library page for clean iOS look
                 val isOnAppLibrary = pagerState.currentPage == homePages.size
                 if (!isOnAppLibrary) {
-                    // Search pill button (iOS-style above dock)
+                    // Liquid Glass Search Pill
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -206,9 +263,8 @@ fun LauncherScreen(
                     ) {
                         GlassSurface(
                             shape = CircleShape,
-                            tint = Color(0x36FFFFFF),
-                            borderAlpha = 0.42f,
-                            modifier = Modifier.clickable { isSearchOpen = true }
+                            style = GlassStyle.Light,
+                            onClick = { isSearchOpen = true }
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
@@ -245,11 +301,11 @@ fun LauncherScreen(
                                 Box(
                                     modifier = Modifier
                                         .padding(horizontal = 3.5.dp)
-                                        .size(if (selected) 7.dp else 5.5.dp)
+                                        .size(if (selected) 6.dp else 5.dp)
                                         .clip(CircleShape)
                                         .background(
                                             if (selected) Color.White
-                                            else Color.White.copy(alpha = 0.4f)
+                                            else Color.White.copy(alpha = 0.42f)
                                         )
                                         .clickable {
                                             scope.launch { pagerState.animateScrollToPage(index) }
@@ -259,19 +315,24 @@ fun LauncherScreen(
                         }
                     }
 
-                    // Floating Liquid Glass Dock (DESIGN_SPEC.md: 94 dp height, 36 dp continuous radius)
-                    com.prism.launcher.ui.dock.GlassDock(
+                    GlassDock(
                         apps = dockApps,
+                        iconSize = metrics.iconSize,
+                        dockHeight = metrics.dockHeight,
                         isJiggling = isEditMode,
+                        glassStyle = GlassStyle.Light,
                         onLaunchApp = onLaunchApp,
                         onLongPressIcon = { isEditMode = true },
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                        modifier = Modifier.padding(
+                            start = metrics.dockHorizontalMargin,
+                            end = metrics.dockHorizontalMargin,
+                            bottom = metrics.dockBottomInset
+                        )
                     )
                 }
             }
         }
 
-        // Spotlight Search Overlay
         AnimatedVisibility(
             visible = isSearchOpen,
             enter = fadeIn() + slideInVertically(initialOffsetY = { it / 6 }),
@@ -292,7 +353,8 @@ fun LauncherScreen(
 @Composable
 private fun HomePageContent(
     pageApps: List<AppInfo>,
-    showClockWidget: Boolean,
+    metrics: HomeGridMetrics,
+    showHeroWidget: Boolean,
     isJiggling: Boolean,
     onLaunchApp: (AppInfo) -> Unit,
     onLongPressIcon: () -> Unit
@@ -300,18 +362,18 @@ private fun HomePageContent(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 18.dp, vertical = 12.dp)
+            .padding(horizontal = metrics.horizontalMargin, vertical = 10.dp)
     ) {
-        if (showClockWidget) {
-            ClockHeroWidget(
+        if (showHeroWidget) {
+            LiquidGlassWeatherWidget(
                 modifier = Modifier.padding(top = 6.dp, bottom = 22.dp)
             )
         }
 
         LazyVerticalGrid(
-            columns = GridCells.Fixed(4),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            columns = GridCells.Fixed(metrics.columns),
+            verticalArrangement = Arrangement.spacedBy(metrics.rowGap),
+            horizontalArrangement = Arrangement.spacedBy(metrics.columnGap),
             modifier = Modifier.fillMaxSize(),
             userScrollEnabled = false
         ) {
@@ -321,6 +383,7 @@ private fun HomePageContent(
             ) { app ->
                 AppIconItem(
                     app = app,
+                    iconSize = metrics.iconSize,
                     onClick = { onLaunchApp(app) },
                     isJiggling = isJiggling,
                     onLongClick = onLongPressIcon
@@ -330,45 +393,133 @@ private fun HomePageContent(
     }
 }
 
+/**
+ * Liquid Glass Weather + Day Forecast widget modeled after reference R2 (327f5a4e...jpg).
+ */
 @Composable
-private fun FloatingDock(
-    apps: List<AppInfo>,
-    isJiggling: Boolean,
-    onLaunchApp: (AppInfo) -> Unit,
-    onLongPressIcon: () -> Unit,
+private fun LiquidGlassWeatherWidget(
     modifier: Modifier = Modifier
 ) {
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(30_000L)
+        }
+    }
+
+    val dateLabel = remember(now) {
+        SimpleDateFormat("EEEE d, MMM yyyy", Locale.getDefault()).format(Date(now))
+    }
+    val todayShort = remember(now) {
+        SimpleDateFormat("EEE", Locale.getDefault()).format(Date(now)).uppercase(Locale.getDefault())
+    }
+    val days = remember { listOf("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN") }
+
     GlassSurface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(34.dp),
-        tint = Color(0x42FFFFFF),
-        borderAlpha = 0.48f
+        modifier = modifier
+            .fillMaxWidth()
+            .height(162.dp),
+        shape = SmoothRoundedCornerShape(GlassRadii.Widget),
+        style = GlassStyle.Light
     ) {
-        Row(
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
+                .fillMaxSize()
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            apps.forEach { app ->
-                AppIconItem(
-                    app = app,
-                    onClick = { onLaunchApp(app) },
-                    showLabel = false,
-                    iconSize = 58.dp,
-                    isJiggling = isJiggling,
-                    onLongClick = onLongPressIcon,
-                    modifier = Modifier.weight(1f)
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Column {
+                    Text(
+                        text = dateLabel,
+                        color = Color.White.copy(alpha = 0.88f),
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = "28°C",
+                        color = Color.White,
+                        fontSize = 52.sp,
+                        fontWeight = FontWeight.Normal,
+                        letterSpacing = (-1.5).sp
+                    )
+                }
+
+                Column(horizontalAlignment = Alignment.End) {
+                    Icon(
+                        imageVector = Icons.Rounded.WbSunny,
+                        contentDescription = "Sunny",
+                        tint = Color.White,
+                        modifier = Modifier.size(30.dp)
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Feels like 26°",
+                        color = Color.White.copy(alpha = 0.9f),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TempChip("↑ 28°")
+                        TempChip("↓ 23°")
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                days.forEach { day ->
+                    val isToday = day == todayShort
+                    Box(
+                        modifier = Modifier
+                            .clip(SmoothRoundedCornerShape(10.dp))
+                            .background(if (isToday) Color.White else Color.Transparent)
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = day,
+                            color = if (isToday) Color(0xFF1B241E) else Color.White.copy(alpha = 0.9f),
+                            fontSize = 11.5.sp,
+                            fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium
+                        )
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
+private fun TempChip(label: String) {
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(Color(0x46000000))
+            .padding(horizontal = 9.dp, vertical = 3.dp)
+    ) {
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
+
+@Composable
 private fun AppLibraryPage(
     apps: List<AppInfo>,
+    metrics: HomeGridMetrics,
     onLaunchApp: (AppInfo) -> Unit,
     onOpenSearch: () -> Unit
 ) {
@@ -382,17 +533,15 @@ private fun AppLibraryPage(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 18.dp, vertical = 12.dp)
+            .padding(horizontal = metrics.horizontalMargin, vertical = 12.dp)
     ) {
-        // App Library search bar
         GlassSurface(
-            shape = RoundedCornerShape(22.dp),
-            tint = Color(0x36FFFFFF),
-            borderAlpha = 0.4f,
+            shape = SmoothRoundedCornerShape(GlassRadii.SearchBar),
+            style = GlassStyle.Dark,
+            onClick = onOpenSearch,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 8.dp, bottom = 18.dp)
-                .clickable { onOpenSearch() }
         ) {
             Row(
                 modifier = Modifier
@@ -409,9 +558,8 @@ private fun AppLibraryPage(
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = "App Library",
-                    color = Color.White.copy(alpha = 0.78f),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Normal
+                    color = Color.White.copy(alpha = 0.82f),
+                    fontSize = 16.sp
                 )
             }
         }
@@ -442,9 +590,8 @@ private fun AppLibraryFolderCard(
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         GlassSurface(
-            shape = RoundedCornerShape(28.dp),
-            tint = Color(0x2EFFFFFF),
-            borderAlpha = 0.35f,
+            shape = SmoothRoundedCornerShape(GlassRadii.Folder),
+            style = GlassStyle.Light,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(166.dp)
@@ -514,26 +661,25 @@ private fun SpotlightSearchOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xC00B0D12))
+            .background(Color(0xC80B0D12))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onDismiss
             )
             .imePadding()
-            .padding(horizontal = 20.dp, vertical = 18.dp)
+            .padding(horizontal = 24.dp, vertical = 18.dp)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             GlassSurface(
-                shape = RoundedCornerShape(24.dp),
-                tint = Color(0x40FFFFFF),
-                borderAlpha = 0.45f,
+                shape = SmoothRoundedCornerShape(GlassRadii.SearchBar),
+                style = GlassStyle.Dark,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
